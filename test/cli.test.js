@@ -600,38 +600,128 @@ describe('Image Guard', () => {
     assert.ok(shrunkCount >= 1, 'Expected at least one non-ignored file to be compressed')
   })
 
-  test('Fails on a directory that does not exist', () => {
-    assert.throws(
-      () => execFileSync(process.execPath, [imageGuardScript, './no-such-directory'], { cwd: os.tmpdir(), stdio: 'pipe' }),
-      /No such directory/
-    )
-  })
+  test('Fails on a path that does not exist, before processing any', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-missing-'))
+    const file = path.join(tempDir, 'test.png')
+    fs.copyFileSync(path.join(testFolder, 'test.png'), file)
+    const before = fs.statSync(file)
 
-  test('Fails on a file given instead of a directory', () => {
-    const run = spawnSync(process.execPath, [imageGuardScript, path.join(testFolder, 'test.png')], { cwd: os.tmpdir(), encoding: 'utf8' })
+    const run = spawnSync(process.execPath, [imageGuardScript, file, './no-such-path'], { cwd: tempDir, encoding: 'utf8' })
+    const after = fs.statSync(file)
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
     assert.strictEqual(run.status, 1)
-    assert.match(run.stderr, /Not a directory/)
+    assert.match(run.stderr, /No such file or directory: \.\/no-such-path/)
     assert.doesNotMatch(run.stderr, /Error running Image Guard:/)
+    assert.strictEqual(after.size, before.size, 'Image should be untouched')
   })
 
-  test('Rejects a path combined with `--staged`', () => {
+  test('Compresses only the files given as arguments', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-file-'))
+    copyFiles(testFolder, tempDir)
+    const others = fs.readdirSync(tempDir).filter(name => isIgnoreCandidate(name) && name !== 'test.png')
+    const othersBefore = new Map(others.map(name => [name, fs.statSync(path.join(tempDir, name))]))
+    const before = fs.statSync(path.join(tempDir, 'test.png'))
+
+    // Absolute, as lint-staged passes them
+    const stdout = execFileSync(process.execPath, [imageGuardScript, path.join(tempDir, 'test.png')], { cwd: os.tmpdir(), encoding: 'utf8' })
+
+    const after = fs.statSync(path.join(tempDir, 'test.png'))
+    const othersUntouched = others.every(name => fs.statSync(path.join(tempDir, name)).mtime.getTime() === othersBefore.get(name).mtime.getTime())
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.ok(after.size < before.size, 'Given file should be compressed')
+    assert.ok(othersUntouched, 'Images not given should be untouched')
+    assert.match(stdout, /You saved/)
+  })
+
+  test('Compresses files and directories given together, each image once', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-several-'))
+    const dirAssets = path.join(tempDir, 'assets')
+    fs.mkdirSync(dirAssets)
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(dirAssets, 'test.png'))
+    fs.copyFileSync(path.join(testFolder, 'test.jpg'), path.join(tempDir, 'test.jpg'))
+
+    // The PNG file is named both on its own and through its directory
+    const stdout = execFileSync(process.execPath, [imageGuardScript, 'assets', 'test.jpg', 'assets/test.png', './assets/'], { cwd: tempDir, encoding: 'utf8' })
+
+    const compressedPng = fs.statSync(path.join(dirAssets, 'test.png')).size < fs.statSync(path.join(testFolder, 'test.png')).size
+    const compressedJpg = fs.statSync(path.join(tempDir, 'test.jpg')).size < fs.statSync(path.join(testFolder, 'test.jpg')).size
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.ok(compressedPng, 'PNG file should be compressed')
+    assert.ok(compressedJpg, 'JPG file should be compressed')
+    assert.strictEqual(stdout.match(/Compressed .*test\.png/g)?.length, 1, 'PNG file should be processed once')
+    assert.match(stdout, /Compressed test\.jpg/)
+  })
+
+  test('Skips files of other types given as arguments', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-other-'))
+    fs.writeFileSync(path.join(tempDir, 'notes.txt'), 'Not an image')
+    // Conversion and SVG compression are opt-in, also for files named explicitly
+    fs.copyFileSync(path.join(testFolder, 'test.heic'), path.join(tempDir, 'test.heic'))
+    fs.copyFileSync(path.join(testFolder, 'test.svg'), path.join(tempDir, 'test.svg'))
+    const before = fs.readdirSync(tempDir).sort().map(name => fs.statSync(path.join(tempDir, name)).size)
+
+    const run = spawnSync(process.execPath, [imageGuardScript, 'notes.txt', 'test.heic', 'test.svg'], { cwd: tempDir, encoding: 'utf8' })
+    const after = fs.readdirSync(tempDir).sort().map(name => fs.statSync(path.join(tempDir, name)).size)
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.strictEqual(run.status, 0)
+    assert.match(run.stdout, /There were no images to compress\./)
+    assert.deepStrictEqual(after, before)
+  })
+
+  test('Applies `--ignore` to files relative to the current directory', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-file-ignore-'))
+    const dirSub = path.join(tempDir, 'Sub')
+    fs.mkdirSync(dirSub)
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(dirSub, 'ignored.png'))
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(dirSub, 'processed.png'))
+    const before = fs.statSync(path.join(dirSub, 'ignored.png'))
+
+    execFileSync(process.execPath, [imageGuardScript, '--ignore=sub/ignored.png', path.join(dirSub, 'ignored.png'), path.join(dirSub, 'processed.png')], { cwd: tempDir, stdio: 'pipe' })
+
+    const afterIgnored = fs.statSync(path.join(dirSub, 'ignored.png'))
+    const afterProcessed = fs.statSync(path.join(dirSub, 'processed.png'))
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.strictEqual(afterIgnored.size, before.size, 'Ignored file should be untouched')
+    assert.strictEqual(afterIgnored.mtime.getTime(), before.mtime.getTime())
+    assert.ok(afterProcessed.size < before.size, 'Other file should be compressed')
+  })
+
+  test('Compresses gitignored files given as arguments, as Git leaves tracked files to the user', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-file-gitignore-'))
+    fs.writeFileSync(path.join(tempDir, '.gitignore'), '*.png\n')
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(tempDir, 'test.png'))
+    const before = fs.statSync(path.join(tempDir, 'test.png'))
+
+    execFileSync(process.execPath, [imageGuardScript, 'test.png'], { cwd: tempDir, stdio: 'pipe' })
+    const after = fs.statSync(path.join(tempDir, 'test.png'))
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.ok(after.size < before.size, 'File given explicitly should be compressed')
+  })
+
+  test('Rejects paths combined with `--staged`', () => {
     assert.throws(
       () => execFileSync(process.execPath, [imageGuardScript, '--staged', '.'], { cwd: os.tmpdir(), stdio: 'pipe' }),
       /takes its files from Git/
     )
   })
 
-  test('Rejects more than one path', () => {
-    assert.throws(
-      () => execFileSync(process.execPath, [imageGuardScript, '.', '..'], { cwd: os.tmpdir(), stdio: 'pipe' }),
-      /Expected at most one path/
-    )
-  })
-
   test('Shows help with `--help`', () => {
     const output = execFileSync(process.execPath, [imageGuardScript, '--help'], { cwd: os.tmpdir(), encoding: 'utf8' })
-    assert.match(output, /Usage: image-guard \[options\] \[directory\]/)
+    assert.match(output, /Usage: image-guard \[options\] \[path\.\.\.\]/)
     assert.match(output, /--heic-to-avif/)
+    assert.match(output, /--svg/)
     assert.match(output, /--staged/)
   })
 

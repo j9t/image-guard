@@ -1,11 +1,12 @@
 // This file, which had been forked from imagemin-merlin, was modified for image-guard: https://github.com/sumcumo/imagemin-merlin/compare/master...j9t:master
 
-import { glob, convertPathToPattern } from 'tinyglobby'
+import { glob } from 'tinyglobby'
 import { simpleGit } from 'simple-git'
 import { parseArgs, styleText } from 'node:util'
 import fsSync from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import picomatch from 'picomatch'
 import sharp from 'sharp'
 import { createCache } from './cache.js'
 import { createGitignoreFilter } from './gitignore.js'
@@ -16,6 +17,11 @@ export const fileTypes = ['avif', 'gif', 'jpg', 'jpeg', 'png', 'webp'];
 
 // Files to be converted (require explicit opt-in)
 export const convertTypes = ['heic', 'heif'];
+
+// Files to be compressed with explicit opt-in
+export const svgTypes = ['svg'];
+
+const getExt = (file) => path.extname(file).slice(1).toLowerCase()
 
 // Marks a failure as the user’s to fix rather than a bug
 function setupError(message) {
@@ -28,6 +34,7 @@ export async function runImageGuard() {
   const options = {
     'heic-to-avif': { type: 'boolean', default: false },
     'keep-heic': { type: 'boolean', default: false },
+    svg: { type: 'boolean', default: false },
     ignore: { type: 'string', short: 'i', multiple: false, default: '' },
     quiet: { type: 'boolean', short: 'q', default: false },
     dry: { type: 'boolean', short: 'd', default: false },
@@ -47,20 +54,21 @@ export async function runImageGuard() {
   }
 
   if (argv.help) {
-    console.log(`Usage: image-guard [options] [directory]
+    console.log(`Usage: image-guard [options] [path...]
 
 Compress images in place, and optionally convert HEIC/HEIF files to AVIF.
 
 Arguments:
-  directory  Directory to process (default: current directory)
+  path  Files and directories to process (default: current directory)
 
 Options:
       --heic-to-avif    Also convert HEIC/HEIF files to AVIF
       --keep-heic       Keep the original HEIC/HEIF files as backups (only with \`--heic-to-avif\`)
+      --svg             Also compress SVG files
   -i, --ignore <paths>  Comma-separated paths or glob patterns to exclude
   -q, --quiet           Print only the final summary
   -d, --dry             Show what would change without writing any files
-      --staged          Process only images staged in Git (not combinable with a directory)
+      --staged          Process only images staged in Git (not combinable with paths)
       --no-cache        Process images even if recorded as already processed
   -h, --help            Show this help
   -V, --version         Show the version number`)
@@ -73,27 +81,27 @@ Options:
     return
   }
 
-  if (positionals.length > 1) {
-    throw setupError(`Expected at most one path, got ${positionals.length}: ${positionals.join(', ')}`)
-  }
-
-  const dir = positionals[0] || '.'
-
   if (positionals.length && argv.staged) {
-    throw setupError('`--staged` takes its files from Git, not from a path—pass one or the other.')
+    throw setupError('`--staged` takes its files from Git, not from paths—pass one or the other.')
   }
 
-  if (!fsSync.existsSync(dir)) {
-    throw setupError(`No such directory: ${dir}`)
-  }
-
-  // A path that is there but isn’t a directory gets its own message
-  if (!fsSync.statSync(dir).isDirectory()) {
-    throw setupError(`Not a directory: ${dir}`)
+  const paths = positionals.length ? positionals : ['.']
+  const dirs = []
+  const filesNamed = []
+  for (const p of paths) {
+    let stats
+    try {
+      stats = fsSync.statSync(p)
+    } catch {
+      throw setupError(`No such file or directory: ${p}`)
+    }
+    if (stats.isDirectory()) dirs.push(p)
+    else filesNamed.push(p)
   }
 
   // Remembers images that can’t be compressed further, so later runs can skip them
-  const cache = argv['no-cache'] ? undefined : createCache(argv.staged ? '.' : dir, utils.fingerprint)
+  const dirCacheStart = argv.staged ? '.' : dirs[0] ?? path.dirname(filesNamed[0])
+  const cache = argv['no-cache'] ? undefined : createCache(dirCacheStart, utils.fingerprint)
 
   const noteCached = () => {
     const hits = cache?.hits ?? 0
@@ -126,9 +134,13 @@ Options:
     console.warn(styleStderr('yellow', '`--keep-heic` has no effect without `--heic-to-avif`'))
   }
 
-  const allTypes = argv['heic-to-avif'] ? [...fileTypes, ...convertTypes] : fileTypes
+  const doConversion = argv['heic-to-avif']
+  const compressTypes = argv.svg ? [...fileTypes, ...svgTypes] : fileTypes
+  const allTypes = doConversion ? [...compressTypes, ...convertTypes] : compressTypes
   if (!argv.quiet) {
-    const where = dir === '.' ? '' : `, in ${dir}`
+    let where = ''
+    if (paths.length > 1) where = `, in ${paths.length} paths`
+    else if (paths[0] !== '.') where = `, in ${paths[0]}`
     console.log(`(Search pattern: ${allTypes.join(', ')}${where})\n`)
   }
 
@@ -234,64 +246,54 @@ Options:
   // Plain patterns also get a “/**” variant so directories are excluded with
   // their contents: “dir/” resolves only where tinyglobby can stat it, and a bare
   // “dir” only covers what the walk descends into
-  const getIgnorePatterns = (ignore) => {
-    return (ignore || '')
-      .split(',')
-      .map(s => s.trim().replace(/^!/, '').replace(/\/+$/, ''))
-      .filter(Boolean)
-      .flatMap(p => (/[*?[\]{}]/.test(p) ? [`!${p}`] : [`!${p}`, `!${p}/**`]))
-  }
-
-  const getFilePattern = (ignore, types = fileTypes) => {
-    const patterns = []
-
-    // Rely on `caseSensitiveMatch: false` instead of duplicating upper/lower-case
-    for (const fileType of types) {
-      patterns.push(`**/*.${fileType}`)
-    }
-
-    for (const p of getIgnorePatterns(ignore)) {
-      patterns.push(p)
-    }
-
-    return patterns
-  }
+  const ignorePatterns = (argv.ignore || '')
+    .split(',')
+    .map(s => s.trim().replace(/^!/, '').replace(/\/+$/, ''))
+    .filter(Boolean)
+    .flatMap(p => (/[*?[\]{}]/.test(p) ? [p] : [p, `${p}/**`]))
 
   // Globbing runs with `dir` as its base—so ignore patterns and .gitignore
   // lookup are relative to the searched directory, not to the shell’s—and the
   // results are rejoined for display and file access
-  const findFiles = async (patterns, options = {}) => {
+  const findFiles = async (dir) => {
+    // Rely on `caseSensitiveMatch: false` instead of duplicating upper/lower-case
+    const patterns = [...allTypes.map(type => `**/*.${type}`), ...ignorePatterns.map(p => `!${p}`)]
     const files = await glob(patterns, {
       cwd: dir,
       onlyFiles: true,
-      caseSensitiveMatch: false,
-      ...options
+      caseSensitiveMatch: false
     })
     const isGitignored = createGitignoreFilter(dir)
     return files.map(file => path.join(dir, file)).filter(file => !isGitignored(path.resolve(file)))
   }
 
-  const filterStagedFiles = async (stagedFiles, types) => {
-    const allowedExts = new Set(types)
-    const byExt = stagedFiles.filter(f => allowedExts.has(path.extname(f).slice(1).toLowerCase()))
-    const ignoreList = getIgnorePatterns(argv.ignore)
+  // Files named on the command line or staged in Git, with ignore patterns relative to the
+  // current directory; .gitignore doesn’t apply, as it doesn’t to tracked files in Git
+  const isIgnored = picomatch(ignorePatterns, { dot: true, nocase: true })
+  const filterNamedFiles = (files) => files.filter(file => {
+    if (!allTypes.includes(getExt(file))) return false
+    // Staged files may have been deleted since
+    if (!fsSync.statSync(file, { throwIfNoEntry: false })?.isFile()) return false
+    if (!ignorePatterns.length) return true
+    // Real paths, as the current directory may be reached through a symlink (as /tmp on macOS)
+    const fileReal = path.join(fsSync.realpathSync(path.dirname(file)), path.basename(file))
+    return !isIgnored(path.relative(fsSync.realpathSync('.'), fileReal).split(path.sep).join('/'))
+  })
 
-    if (ignoreList.length > 0) {
-      const escapedPaths = byExt.map(p => convertPathToPattern(p))
-      const files = await glob([...escapedPaths, ...ignoreList], {
-        expandDirectories: false,
-        onlyFiles: true,
-        caseSensitiveMatch: false
-      })
-      const isGitignored = createGitignoreFilter('.')
-      return files.filter(file => !isGitignored(path.resolve(file)))
-    }
-    return byExt
-  }
-
-  const doConversion = argv['heic-to-avif']
   let hadFailures
   let totalFiles = 0
+
+  // Runs compression and conversion in parallel (on non-overlapping file sets)
+  const processFiles = async (files) => {
+    const compressionFiles = files.filter(file => compressTypes.includes(getExt(file)))
+    const conversionFiles = doConversion ? files.filter(file => convertTypes.includes(getExt(file))) : []
+    totalFiles += compressionFiles.length + conversionFiles.length
+    const [compFailed, convFailed] = await Promise.all([
+      compress(compressionFiles, argv.dry),
+      convert(conversionFiles, argv.dry, argv['keep-heic'])
+    ])
+    return compFailed || convFailed
+  }
 
   if (argv.staged) {
     try {
@@ -303,19 +305,7 @@ Options:
       const stagedFiles = await listFiles(['--cached', '--diff-filter=ACMRT'])
       const unstagedFiles = new Set(await listFiles([]))
 
-      // Collect compression and conversion candidates in parallel
-      const [compressionFiles, conversionFiles] = await Promise.all([
-        filterStagedFiles(stagedFiles, fileTypes),
-        doConversion ? filterStagedFiles(stagedFiles, convertTypes) : Promise.resolve([])
-      ])
-      totalFiles += compressionFiles.length + conversionFiles.length
-
-      // Run compression and conversion in parallel (non-overlapping file sets)
-      const [compFailed, convFailed] = await Promise.all([
-        compress(compressionFiles, argv.dry),
-        convert(conversionFiles, argv.dry, argv['keep-heic'])
-      ])
-      hadFailures = compFailed || convFailed
+      hadFailures = await processFiles(filterNamedFiles(stagedFiles))
 
       // Stages the results so the commit includes them, except where that would
       // also stage changes the user left unstaged
@@ -336,27 +326,10 @@ Options:
       hadFailures = true
     }
   } else {
-    // Single directory traversal for all relevant types
-    const allFiles = await findFiles(getFilePattern(argv.ignore, allTypes))
-
-    const compExts = new Set(fileTypes)
-    const compressionFiles = allFiles.filter(f => compExts.has(path.extname(f).slice(1).toLowerCase()))
-    totalFiles += compressionFiles.length
-
-    if (doConversion) {
-      const convExts = new Set(convertTypes)
-      const conversionFiles = allFiles.filter(f => convExts.has(path.extname(f).slice(1).toLowerCase()))
-      totalFiles += conversionFiles.length
-
-      // Run compression and conversion in parallel (non-overlapping file sets)
-      const [compFailed, convFailed] = await Promise.all([
-        compress(compressionFiles, argv.dry),
-        convert(conversionFiles, argv.dry, argv['keep-heic'])
-      ])
-      hadFailures = compFailed || convFailed
-    } else {
-      hadFailures = await compress(compressionFiles, argv.dry)
-    }
+    const files = [...filterNamedFiles(filesNamed), ...(await Promise.all(dirs.map(findFiles))).flat()]
+    // Processes each image once, however often it was named
+    const filesUnique = [...new Map(files.map(file => [path.resolve(file), file])).values()]
+    hadFailures = await processFiles(filesUnique)
   }
 
   if (!argv.dry) cache?.save()

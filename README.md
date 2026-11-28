@@ -4,7 +4,7 @@
 
 (This project was based on [sum.cumo’s imagemin-merlin](https://github.com/sumcumo/imagemin-merlin). [Changes are documented](https://github.com/sumcumo/imagemin-merlin/compare/master...j9t:master), and include this README. Image Guard supports additional file formats—WebP, AVIF, and HEIC/HEIF—comes with improved code and documentation, and is being maintained. For this reason, it’s [not based on any Imagemin packages](https://meiert.com/blog/image-guard-4/) anymore.)
 
-Image Guard takes care of near-lossless compression of your images, to help you avoid bloat in your repositories. It makes it convenient and as safe as possible to automatically compress PNG, JPG, GIF, WebP, and AVIF images. It can also convert HEIC/HEIF files to AVIF.
+Image Guard takes care of near-lossless compression of your images, to help you avoid bloat in your repositories. It makes it convenient and as safe as possible to automatically compress PNG, JPG, GIF, WebP, and AVIF images, as well as (on request) SVG files. It can also convert HEIC/HEIF files to AVIF.
 
 It’s convenient because setup is simple. Run it right away—done. Or install, run, add hook—done.
 
@@ -58,7 +58,7 @@ To compress images already in the codebase, run Image Guard once by calling
 npx image-guard
 ```
 
-For automated use, Image Guard should be triggered through a [Git hook](https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks) on `pre-commit`. You can choose between native Git hooks (recommended for simple projects) or [Husky](https://github.com/typicode/husky).
+For automated use, Image Guard should be triggered through a [Git hook](https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks) on `pre-commit`. You can choose between native Git hooks (recommended for simple projects), [Husky](https://github.com/typicode/husky), or [lint-staged](https://github.com/lint-staged/lint-staged).
 
 ##### Native Git Hooks
 
@@ -107,23 +107,35 @@ npm pkg set scripts.postprepare="grep -qxF './node_modules/.bin/image-guard --st
 
 If you give the hook options like `--ignore`, add them to the `postprepare` script as well—the hook command is the only place to configure Image Guard, and the next install rewrites that line.
 
+##### lint-staged
+
+If you use [lint-staged](https://github.com/lint-staged/lint-staged), let it pass the staged images to Image Guard (without `--staged`, as lint-staged takes care of staging the results):
+
+```json
+"lint-staged": {
+  "*.{avif,gif,jpeg,jpg,png,webp}": "image-guard --quiet"
+}
+```
+
 **Important:** When you commit images that have not yet been compressed, the pre-commit hook compresses them and stages the result, so the commit includes the compressed images. Images with changes you haven’t staged are the exception: Image Guard compresses them, too, but leaves them unstaged (and says so), so as not to commit changes you held back. Many editors can display diffs for images, helping you review these changes.
 
 ### Parameters
 
-Image Guard takes an optional path to the directory to process—`npx image-guard assets`—and works on the current directory when that path is omitted.
+Image Guard takes optional paths to the files and directories to process—`npx image-guard assets logo.png`—and works on the current directory when no path is given. Files named explicitly are processed if they’re of a supported type (and skipped otherwise), which allows editors and tools like lint-staged to hand over single files. Naming files doesn’t stage them; that’s what `--staged` is for.
 
 * `--heic-to-avif` converts HEIC/HEIF files to AVIF. Because HEIC sources are already lossy-compressed (HEVC), the conversion uses lossy AVIF encoding (quality 80) to produce files smaller than the originals at near-identical visual quality. Original HEIC/HEIF files are deleted after conversion by default. (Note: The conversion maps Display P3 colors—common on iPhones—to sRGB, which may result in slightly less vivid colors.)
 
   - `--keep-heic` (used with `--heic-to-avif`) preserves the original HEIC/HEIF files instead of deleting them after conversion. As these are meant as backups, savings leave them out (the summary notes how many were kept).
 
-* `--ignore`/`-i` allows you to specify paths to be ignored (as in `--ignore=example,test`). Multiple paths must be separated by commas. Naming a directory excludes everything inside it. The option supports glob patterns (e.g., `assets/**`, `**/*.png`); matching is case-insensitive and honors .gitignore. Patterns are relative to the directory being processed—with `--staged`, to the repository root.
+* `--svg` compresses SVG files, too (see [“SVG Compression”](#svg-compression)).
+
+* `--ignore`/`-i` allows you to specify paths to be ignored (as in `--ignore=example,test`). Multiple paths must be separated by commas. Naming a directory excludes everything inside it. The option supports glob patterns (e.g., `assets/**`, `**/*.png`); matching is case-insensitive and honors .gitignore. Patterns are relative to the directory being processed—for files named explicitly, to the current directory, and with `--staged`, to the repository root. (.gitignore applies only to the images found in directories, as Git doesn’t apply it to tracked files.)
 
 * `--quiet`/`-q` suppresses per-file logs and prints only the final summary (plus errors). This reduces console noise and speeds up runs in CI and Git hooks.
 
 * `--dry`/`-d` allows you to run Image Guard in “dry mode.” All changes are shown in the terminal (unless combined with `--quiet`, which leaves just the summary).
 
-* `--staged` (recommended with automated use) triggers a mode that watches PNG, JPG, GIF, WebP, and AVIF files (and HEIC/HEIF, when `--heic-to-avif` is used) from staged changes (`git diff --cached`) and only processes those files—that approach makes Image Guard more efficient in operation. It then stages the compressed (and converted) images. Because the file set comes from Git, `--staged` can’t be combined with a path.
+* `--staged` (recommended with automated use) triggers a mode that watches PNG, JPG, GIF, WebP, and AVIF files (and HEIC/HEIF, when `--heic-to-avif` is used) from staged changes (`git diff --cached`) and only processes those files—that approach makes Image Guard more efficient in operation. It then stages the compressed (and converted) images. Because the file set comes from Git, `--staged` can’t be combined with paths.
 
 * `--no-cache` processes all images, including those recorded as already processed (see [“Record of Processed Images”](#record-of-processed-images)).
 
@@ -155,6 +167,14 @@ Compression removes metadata, except for what affects how an image looks: its or
 PNG images with more than 256 colors are reduced to 256 colors (with dithering) where that makes them smaller and a comparison with the original shows no visible change. Other PNG images, like most photos, grayscale and 16-bit images, images with smooth gradients or small elements in rare colors, and images over 40 megapixels, are compressed losslessly, keeping their bit depth.
 
 Animated PNGs (APNG) are skipped, as sharp would keep only their first frame.
+
+### SVG Compression
+
+With `--svg`, Image Guard compresses SVG files using [SVGO](https://github.com/svg/svgo). It applies SVGO’s defaults—removing comments, editor data, and metadata, shortening numbers, paths, and colors, and more—except for what can break SVG files that CSS, JavaScript, or other files work with: IDs stay as they are (so that `use` references from other files keep working), shapes don’t turn into paths, styles aren’t inlined, and hidden elements, style rules the file doesn’t use itself, and `role` attributes are kept. `viewBox` and `title` are kept, too.
+
+To keep compression near-lossless, Image Guard renders each SVG file before and after compression, and keeps the original where the two differ visibly (as when shortened numbers shift shapes in very small coordinate systems). SVG files that can’t be rendered (like SVG fonts), and files in encodings other than UTF-8, are skipped.
+
+SVG compression is opt-in, as SVG files may be used in ways compression can’t see. If an SVG file needs to stay as it is, exclude it with `--ignore`.
 
 Through this approach, though glossed over here, Image Guard makes up for what’s missing or complicated in other packages, namely easy, near-riskless, automatable, resource-friendly in-repo optimization.
 

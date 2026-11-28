@@ -4,13 +4,13 @@ import { parseOptions, sampleFiles, median, formatDelta } from './benchmark.js'
 
 describe('Benchmark', () => {
   test('Parses options with defaults', () => {
-    assert.deepStrictEqual(parseOptions(['images']), { dir: 'images', runs: 3, sample: 300, save: false, profile: false })
+    assert.deepStrictEqual(parseOptions(['images']), { dir: 'images', runs: 3, sample: 300, save: false, profile: false, svg: false })
   })
 
   test('Parses all options', () => {
     assert.deepStrictEqual(
-      parseOptions(['--runs', '5', '--sample=50', '--save', '--profile', 'images']),
-      { dir: 'images', runs: 5, sample: 50, save: true, profile: true }
+      parseOptions(['--runs', '5', '--sample=50', '--save', '--profile', '--svg', 'images']),
+      { dir: 'images', runs: 5, sample: 50, save: true, profile: true, svg: true }
     )
   })
 

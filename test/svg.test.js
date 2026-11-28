@@ -146,6 +146,15 @@ describe('SVG files', () => {
     assert.deepStrictEqual(fs.readFileSync(file), content)
   })
 
+  test('Skips SVG files in UTF-16 without a byte order mark or an XML declaration', () => {
+    const content = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!-- Comment --><rect width="10" height="10"/></svg>', 'utf16le')
+    const file = write('utf16.svg', content)
+    const { stdout } = run(['--svg', 'utf16.svg'])
+
+    assert.match(stdout, /Skipped utf16\.svg \(encoding other than UTF-8\)/)
+    assert.deepStrictEqual(fs.readFileSync(file), content)
+  })
+
   test('Skips SVG files processed in an earlier run', () => {
     fs.copyFileSync(path.join(testFolder, 'test.svg'), path.join(tempDir, 'test.svg'))
     run(['--svg'])

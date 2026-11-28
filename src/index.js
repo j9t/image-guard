@@ -99,7 +99,9 @@ Options:
     else filesNamed.push(p)
   }
 
-  // Remembers images that can’t be compressed further, so later runs can skip them
+  // Remembers images that can’t be compressed further, so later runs can skip them;
+  // with paths from several projects, the first one’s record serves all, as entries
+  // hold for any project
   const dirCacheStart = argv.staged ? '.' : dirs[0] ?? path.dirname(filesNamed[0])
   const cache = argv['no-cache'] ? undefined : createCache(dirCacheStart, utils.fingerprint)
 

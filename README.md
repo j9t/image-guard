@@ -211,6 +211,7 @@ The benchmark copies a deterministic sample of the images (honoring .gitignore) 
 * `--runs <n>` sets the number of runs (default: 3).
 * `--sample <n>` sets the approximate sample size (default: 300). Each format is sampled in proportion to its share, with at least 10 files per format where available.
 * `--save` saves the result as the baseline (benchmark/baseline.json, ignored by Git), which later runs on the same sample compare against.
+* `--svg` includes SVG files, as with Image Guard’s own `--svg`. (A baseline taken without it doesn’t compare with runs that include SVG files.)
 * `--profile` additionally compresses each image on its own, in dry mode, and reports the time per format and the slowest files.
 
 To compare a branch with `main`, run the benchmark with `--save` on `main`, then without it on the branch. Differences of around 10% can be noise; use more runs, and repeat a run on `main`, before relying on smaller ones.

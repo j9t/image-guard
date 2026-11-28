@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { glob } from 'tinyglobby'
-import { fileTypes } from '../src/index.js'
+import { fileTypes, svgTypes } from '../src/index.js'
 import { createGitignoreFilter } from '../src/gitignore.js'
 
 const dirBenchmark = import.meta.dirname
@@ -27,18 +27,19 @@ export function parseOptions(args) {
       runs: { type: 'string', default: '3' },
       sample: { type: 'string', default: '300' },
       save: { type: 'boolean', default: false },
-      profile: { type: 'boolean', default: false }
+      profile: { type: 'boolean', default: false },
+      svg: { type: 'boolean', default: false }
     }
   })
   if (positionals.length !== 1) {
-    throw new Error('Usage: npm run benchmark -- [--runs <n>] [--sample <n>] [--save] [--profile] <directory>')
+    throw new Error('Usage: npm run benchmark -- [--runs <n>] [--sample <n>] [--save] [--profile] [--svg] <directory>')
   }
   const toCount = (name) => {
     const n = Number(values[name])
     if (!Number.isInteger(n) || n < 1) throw new Error(`\`--${name}\` must be a positive integer`)
     return n
   }
-  return { dir: positionals[0], runs: toCount('runs'), sample: toCount('sample'), save: values.save, profile: values.profile }
+  return { dir: positionals[0], runs: toCount('runs'), sample: toCount('sample'), save: values.save, profile: values.profile, svg: values.svg }
 }
 
 // Takes evenly spaced files per format, proportional to each format’s share, but at least 10 (or all) of each
@@ -72,14 +73,14 @@ export const formatDelta = (current, baseline) => {
 
 const dirSize = (dir) => fs.readdirSync(dir).reduce((sum, file) => sum + fs.statSync(path.join(dir, file)).size, 0)
 
-function runImageGuard(dirCorpus, dirWork) {
+function runImageGuard(dirCorpus, dirWork, svg) {
   // Each run starts without a record of processed images, as on a first run
   const dirCache = `${dirWork}-cache`
   fs.rmSync(dirWork, { recursive: true, force: true })
   fs.rmSync(dirCache, { recursive: true, force: true })
   fs.cpSync(dirCorpus, dirWork, { recursive: true })
   const start = performance.now()
-  const run = spawnSync(process.execPath, ['--import', hookPeakMemory, scriptImageGuard, '-q', dirWork], { encoding: 'utf8', env: { ...process.env, IMAGE_GUARD_CACHE_DIR: dirCache } })
+  const run = spawnSync(process.execPath, ['--import', hookPeakMemory, scriptImageGuard, '-q', ...(svg ? ['--svg'] : []), dirWork], { encoding: 'utf8', env: { ...process.env, IMAGE_GUARD_CACHE_DIR: dirCache } })
   const time = (performance.now() - start) / 1000
   // The child shares the terminal, so Ctrl+C stops it, too
   if (run.signal) throw Object.assign(new Error(`Interrupted (${run.signal})`), { signal: run.signal })
@@ -121,7 +122,8 @@ async function main() {
   if (!fs.existsSync(dirSource) || !fs.statSync(dirSource).isDirectory()) throw new Error(`Not a directory: ${options.dir}`)
 
   const isGitignored = createGitignoreFilter(dirSource)
-  const found = (await glob(fileTypes.map(type => `**/*.${type}`), { cwd: dirSource, onlyFiles: true, caseSensitiveMatch: false }))
+  const types = options.svg ? [...fileTypes, ...svgTypes] : fileTypes
+  const found = (await glob(types.map(type => `**/*.${type}`), { cwd: dirSource, onlyFiles: true, caseSensitiveMatch: false }))
     .filter(file => !isGitignored(path.join(dirSource, file)))
   if (found.length === 0) throw new Error(`No images found in ${options.dir}`)
   const sample = sampleFiles(found, options.sample)
@@ -149,7 +151,7 @@ async function main() {
 
     const runs = []
     for (let i = 1; i <= options.runs; i++) {
-      const run = runImageGuard(dirCorpus, dirWork)
+      const run = runImageGuard(dirCorpus, dirWork, options.svg)
       runs.push(run)
       console.log(`Run ${i}: ${run.time.toFixed(2)} s, ${formatBytes(run.peakMemory)} peak memory, ${formatBytes(run.saved)} saved`)
     }

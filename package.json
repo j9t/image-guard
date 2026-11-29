@@ -7,15 +7,17 @@
   },
   "dependencies": {
     "heic-decode": "^2.1.0",
-    "ignore": "^7.0.14",
-    "sharp": "^0.35.5",
-    "simple-git": "^4.0.2",
+    "ignore": "^7.0.17",
+    "picomatch": "^4.0.7",
+    "sharp": "^0.35.6",
+    "simple-git": "^4.1.0",
+    "svgo": "^4.1.0",
     "tinyglobby": "^0.2.17"
   },
   "description": "Near-lossless image compressor that’s easy to use and easy to automate",
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "globals": "^17.14.0"
   },
   "engines": {
@@ -41,10 +43,14 @@
     "images",
     "jpeg",
     "jpg",
+    "lint-staged",
     "lossless",
     "optimization",
     "performance",
     "png",
+    "sharp",
+    "svg",
+    "svgo",
     "webp"
   ],
   "license": "Apache-2.0",
@@ -61,5 +67,5 @@
     "test": "node --test test/*.test.js benchmark/*.test.js"
   },
   "type": "module",
-  "version": "5.6.1"
+  "version": "5.7.0"
 }

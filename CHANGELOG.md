@@ -4,6 +4,21 @@ Starting with version 5.2.0, all notable changes to Image Guard are documented i
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.7.0] - 2026-11-29
+
+### Fixed
+
+* Ensured symlinked images are left alone rather than replaced by compressed copies of their targets (which are compressed under their own names)
+
+### Added
+
+* Added support for files as well as directories as arguments, any number of them, for use with lint-staged and editors; files of other types are skipped, `--ignore` patterns apply relative to the current directory, and .gitignore doesn’t apply to files named explicitly
+* Added opt-in SVG compression via `--svg`, using SVGO’s defaults except for what can break SVG files that CSS, JavaScript, or other files work with (as renaming IDs); SVG files whose rendering would visibly change are kept as they are
+
+### Changed
+
+* Kept .gitignore from applying to staged images when `--ignore` is used, as it already didn’t without it (Git doesn’t apply .gitignore to tracked files either)
+
 ## [5.6.1] - 2026-10-28
 
 ### Fixed

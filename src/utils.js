@@ -144,6 +144,78 @@ const encode = async (input, format) => {
   return createPipeline(input, format, metadata).toBuffer()
 }
 
+// SVGO’s defaults without what can break SVG files that CSS, JavaScript, or other files
+// work with: renaming or removing IDs, shapes turning into paths, inlining styles (which
+// then override outside CSS), and removing hidden elements, empty groups and text (which
+// scripts may fill), unused style rules, or roles
+const configSvg = {
+  multipass: true,
+  plugins: [{
+    name: 'preset-default',
+    params: {
+      overrides: {
+        cleanupIds: false,
+        convertEllipseToCircle: false,
+        convertShapeToPath: false,
+        inlineStyles: false,
+        minifyStyles: { usage: false },
+        removeEmptyContainers: false,
+        removeEmptyText: false,
+        removeHiddenElems: false,
+        removeUnknownsAndDefaults: { keepRoleAttr: true }
+      }
+    }
+  }]
+}
+
+// Read from SVGO’s package file, as importing SVGO itself is left to runs with `--svg`
+const versionSvgo = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.resolve('svgo')), 'utf8')).version
+
+// Size of the longer side that SVG files are rendered at for comparison
+const SIZE_SVG_RENDERED = 512
+
+const renderSvg = (input, density) => sharp(input, { density }).png({ compressionLevel: 0 }).toBuffer({ resolveWithObject: true })
+
+// Returns the optimized SVG file, or why it’s kept as it is
+const encodeSvg = async (input) => {
+  const { optimize } = await import('svgo')
+  const output = Buffer.from(optimize(input.toString('utf8'), configSvg).data)
+  let density, rendered
+  try {
+    // Without a pixel limit, as metadata comes without rendering
+    const { width, height } = await sharp(input, { limitInputPixels: false }).metadata()
+    // A size that also shows small shifts (72 being sharp’s default density, and 1 to 100,000 its range)
+    density = Math.min(Math.max(72 * SIZE_SVG_RENDERED / Math.max(width, height), 1), 100000)
+    rendered = await renderSvg(input, density)
+  } catch {
+    return { reason: 'can’t be rendered to check compression' }
+  }
+  const reasonChanged = { reason: 'compression would visibly change it' }
+  let renderedOutput
+  try {
+    renderedOutput = await renderSvg(output, density)
+  } catch {
+    return reasonChanged
+  }
+  if (renderedOutput.info.width !== rendered.info.width || renderedOutput.info.height !== rendered.info.height) return reasonChanged
+  return await isVisiblySame(rendered.data, renderedOutput.data) ? { output } : reasonChanged
+}
+
+// Detects SVG files that aren’t UTF-8, which SVGO would garble: by invalid byte sequences,
+// by the null bytes that UTF-16 ASCII characters come with, or by declaration
+const decoderUtf8 = new TextDecoder('utf-8', { fatal: true })
+const isUtf8 = (data) => {
+  if (data.subarray(0, 4).includes(0)) return false
+  try {
+    decoderUtf8.decode(data)
+  } catch {
+    return false
+  }
+  // The whole XML declaration, as whitespace may push its encoding back arbitrarily far
+  const encoding = /^(?:\u00EF\u00BB\u00BF)?<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/.exec(data.toString('latin1', 0, data.indexOf('?>') + 1))?.[1]
+  return !encoding || /^utf-?8$/i.test(encoding)
+}
+
 // Detects APNG images, of which libvips would keep only the first frame
 const isAnimatedPng = (data) => {
   const actl = data.indexOf('acTL')
@@ -154,7 +226,7 @@ const isAnimatedPng = (data) => {
 export const hash = (data) => createHash('sha256').update(data).digest('hex')
 
 // Identifies what compression results depend on, to tell when recorded results no longer apply
-const fingerprint = hash(JSON.stringify({ formatConfigs, MAX_PIXELS_QUANTIZED, pipeline: [encode, createPipeline, isSrgbProfile, isVisiblySame].map(String), versions: sharp.versions })).slice(0, 16)
+const fingerprint = hash(JSON.stringify({ formatConfigs, configSvg, MAX_PIXELS_QUANTIZED, SIZE_SVG_RENDERED, pipeline: [encode, encodeSvg, renderSvg, isUtf8, createPipeline, isSrgbProfile, isVisiblySame].map(String), versions: { ...sharp.versions, svgo: versionSvgo } })).slice(0, 16)
 
 // `styleText` detects color on `process.stdout` by default, so anything bound
 // for STDERR has to name that stream—otherwise a redirected STDERR collects
@@ -218,7 +290,7 @@ const compression = async (filename, dry, quiet = false, cache) => {
     }
 
     const outputFormat = ext === 'jpg' ? 'jpeg' : ext // sharp uses “jpeg” instead of “jpg”
-    if (!formatConfigs[outputFormat]) {
+    if (!formatConfigs[outputFormat] && outputFormat !== 'svg') {
       throw new Error(`Unsupported file type for ${filename}`)
     }
 
@@ -237,7 +309,18 @@ const compression = async (filename, dry, quiet = false, cache) => {
       return noChange()
     }
 
-    const output = await encode(input, outputFormat)
+    if (outputFormat === 'svg' && !isUtf8(input)) {
+      logMessage(`Skipped ${filename} (encoding other than UTF-8)`, dry, 'yellow', quiet)
+      return noChange()
+    }
+
+    const { output, reason } = outputFormat === 'svg' ? await encodeSvg(input) : { output: await encode(input, outputFormat) }
+    if (!output) {
+      logMessage(`Skipped ${filename} (${reason})`, dry, 'yellow', quiet)
+      // Later runs would come to the same result
+      if (!dry) cache?.add(entryInput)
+      return noChange()
+    }
     const fileSizeAfter = output.length
     if (fileSizeAfter === 0) {
       throw new Error('Compressed file size is 0')
@@ -306,7 +389,9 @@ const compression = async (filename, dry, quiet = false, cache) => {
       msg.includes('pngload:') ||
       msg.includes('jpegload:') ||
       msg.includes('webpload:') ||
-      msg.includes('avifload:')
+      msg.includes('avifload:') ||
+      msg.includes('svgload:') ||
+      err.name === 'SvgoParserError'
     ) {
       logMessage(`Skipped ${filename} (corrupt file)`, dry, 'yellow', quiet)
       return noChange()

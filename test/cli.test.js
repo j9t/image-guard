@@ -729,6 +729,21 @@ describe('Image Guard', () => {
     assert.match(stdout, /Compressed alias\/test\.png/, 'Image should keep the name it was first given')
   })
 
+  test('Leaves symlinked images alone, named or found, so as not to replace the links', { skip: process.platform === 'win32' }, () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-file-symlink-'))
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(tempDir, 'real.png'))
+    fs.symlinkSync('real.png', path.join(tempDir, 'alias.png'))
+
+    const stdout = execFileSync(process.execPath, [imageGuardScript, 'alias.png', 'real.png', '.'], { cwd: tempDir, encoding: 'utf8' })
+    const isLink = fs.lstatSync(path.join(tempDir, 'alias.png')).isSymbolicLink()
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.ok(isLink, 'Symlink should stay a symlink')
+    assert.strictEqual(stdout.match(/Compressed .*\.png/g)?.length, 1, 'Image should be processed once')
+    assert.match(stdout, /Compressed real\.png/, 'Image should be processed by its real name')
+  })
+
   test('Compresses gitignored files given as arguments, as Git leaves tracked files to the user', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-file-gitignore-'))
     fs.writeFileSync(path.join(tempDir, '.gitignore'), '*.png\n')

@@ -201,11 +201,16 @@ const encodeSvg = async (input) => {
   return await isVisiblySame(rendered.data, renderedOutput.data) ? { output } : reasonChanged
 }
 
-// Detects SVG files that aren’t UTF-8, which SVGO would garble:
-// UTF-16 by its byte order mark or, without one, by the null bytes
-// that its ASCII characters come with
+// Detects SVG files that aren’t UTF-8, which SVGO would garble: by invalid byte sequences,
+// by the null bytes that UTF-16 ASCII characters come with, or by declaration
+const decoderUtf8 = new TextDecoder('utf-8', { fatal: true })
 const isUtf8 = (data) => {
-  if (data[0] === 0xfe || data[0] === 0xff || data.subarray(0, 4).includes(0)) return false
+  if (data.subarray(0, 4).includes(0)) return false
+  try {
+    decoderUtf8.decode(data)
+  } catch {
+    return false
+  }
   // The whole XML declaration, as whitespace may push its encoding back arbitrarily far
   const encoding = /^(?:\u00EF\u00BB\u00BF)?<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/.exec(data.toString('latin1', 0, data.indexOf('?>') + 1))?.[1]
   return !encoding || /^utf-?8$/i.test(encoding)

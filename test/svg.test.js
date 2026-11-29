@@ -161,6 +161,19 @@ describe('SVG files', () => {
     assert.deepStrictEqual(fs.readFileSync(file), content)
   })
 
+  test('Skips SVG files in encodings other than UTF-8, undeclared', () => {
+    const content = Buffer.concat([
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!-- Comment --><title>'),
+      Buffer.from([0xe4]),
+      Buffer.from('</title><rect width="10" height="10"/></svg>\n')
+    ])
+    const file = write('latin1-undeclared.svg', content)
+    const { stdout } = run(['--svg', 'latin1-undeclared.svg'])
+
+    assert.match(stdout, /Skipped latin1-undeclared\.svg \(encoding other than UTF-8\)/)
+    assert.deepStrictEqual(fs.readFileSync(file), content)
+  })
+
   test('Skips SVG files in UTF-16 without a byte order mark or an XML declaration', () => {
     const content = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!-- Comment --><rect width="10" height="10"/></svg>', 'utf16le')
     const file = write('utf16.svg', content)

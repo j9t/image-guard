@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [5.7.0] - 2026-11-29
 
+### Fixed
+
+* Ensured symlinked images are left alone rather than replaced by compressed copies of their targets (which are compressed under their own names)
+
 ### Added
 
 * Added support for files as well as directories as arguments, any number of them, for use with lint-staged and editors; files of other types are skipped, `--ignore` patterns apply relative to the current directory, and .gitignore doesn’t apply to files named explicitly

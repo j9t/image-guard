@@ -266,7 +266,7 @@ Options:
       caseSensitiveMatch: false
     })
     const isGitignored = createGitignoreFilter(dir)
-    return files.map(file => path.join(dir, file)).filter(file => !isGitignored(path.resolve(file)))
+    return files.map(file => path.join(dir, file)).filter(file => !fsSync.lstatSync(file).isSymbolicLink() && !isGitignored(path.resolve(file)))
   }
 
   // Files named on the command line or staged in Git, with ignore patterns relative to the
@@ -285,8 +285,8 @@ Options:
     const dirCurrent = fsSync.realpathSync('.')
     return files.filter(file => {
       if (!allTypes.includes(getExt(file))) return false
-      // Staged files may have been deleted since
-      if (!fsSync.statSync(file, { throwIfNoEntry: false })?.isFile()) return false
+      // Staged files may have been deleted since, and symlinks would be replaced by their compressed targets
+      if (!fsSync.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false
       return !ignorePatterns.length || !isIgnored(toRelative(file, dirCurrent).split(path.sep).join('/'))
     })
   }
@@ -339,7 +339,7 @@ Options:
   } else {
     const files = [...filterNamedFiles(filesNamed), ...(await Promise.all(dirs.map(findFiles))).flat()]
     // Processes each image once, however often and through whichever symlinked directories it was named
-    const filesUnique = [...new Map(files.map(file => [path.join(fsSync.realpathSync(path.dirname(file)), path.basename(file)), file])).values()]
+    const filesUnique = [...new Map(files.map(file => [fsSync.realpathSync(file), file])).values()]
     hadFailures = await processFiles(filesUnique)
   }
 

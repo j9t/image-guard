@@ -129,7 +129,7 @@ Image Guard takes optional paths to the files and directories to process—`npx 
 
 * `--svg` compresses SVG files, too (see [“SVG Compression”](#svg-compression)).
 
-* `--ignore`/`-i` allows you to specify paths to be ignored (as in `--ignore=example,test`). Multiple paths must be separated by commas. Naming a directory excludes everything inside it. The option supports glob patterns (e.g., `assets/**`, `**/*.png`); matching is case-insensitive and honors .gitignore. Patterns are relative to the directory being processed—for files named explicitly, to the current directory, and with `--staged`, to the repository root. (.gitignore applies only to the images found in directories, as Git doesn’t apply it to tracked files.)
+* `--ignore`/`-i` allows you to specify paths to be ignored (as in `--ignore=example,test`). Multiple paths must be separated by commas. Naming a directory excludes everything inside it. The option supports glob patterns (e.g., `assets/**`, `**/*.png`); matching is case-insensitive and honors .gitignore. Patterns are relative to the directory being processed—for files named explicitly, to the current directory, and with `--staged`, to the repository root. (.gitignore applies only to the images found in directories, as Git doesn’t apply it to tracked files. Symlinked images are skipped, so that their targets are compressed under their own names.)
 
 * `--quiet`/`-q` suppresses per-file logs and prints only the final summary (plus errors). This reduces console noise and speeds up runs in CI and Git hooks.
 

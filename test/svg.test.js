@@ -61,12 +61,14 @@ describe('SVG files', () => {
     <ellipse cx="10" cy="10" rx="4" ry="4" fill="#ffffff"/>
   </g>
   <circle id="state-active" cx="10" cy="10" r="2" fill="#ff0000" style="display: none"/>
+  <g id="slot-empty"/>
+  <text id="label-empty" x="2" y="10"/>
 </svg>
 `)
     run(['--svg', 'icon.svg'])
     const output = fs.readFileSync(file, 'utf8')
 
-    for (const id of ['icon-title', 'layer-unreferenced', 'box', 'state-active']) {
+    for (const id of ['icon-title', 'layer-unreferenced', 'box', 'state-active', 'slot-empty', 'label-empty']) {
       assert.match(output, new RegExp(`id="${id}"`), `ID ${id} should be kept`)
     }
     assert.match(output, /role="img"/)
@@ -143,6 +145,19 @@ describe('SVG files', () => {
     const { stdout } = run(['--svg', 'latin1.svg'])
 
     assert.match(stdout, /Skipped latin1\.svg \(encoding other than UTF-8\)/)
+    assert.deepStrictEqual(fs.readFileSync(file), content)
+  })
+
+  test('Skips SVG files in encodings other than UTF-8, declared however late', () => {
+    const content = Buffer.concat([
+      Buffer.from(`<?xml version="1.0"${' '.repeat(300)}encoding="ISO-8859-1"?>\n<!-- Comment -->\n<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><title>`),
+      Buffer.from([0xe4]),
+      Buffer.from('</title><rect width="10" height="10"/></svg>\n')
+    ])
+    const file = write('latin1-late.svg', content)
+    const { stdout } = run(['--svg', 'latin1-late.svg'])
+
+    assert.match(stdout, /Skipped latin1-late\.svg \(encoding other than UTF-8\)/)
     assert.deepStrictEqual(fs.readFileSync(file), content)
   })
 

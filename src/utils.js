@@ -146,7 +146,8 @@ const encode = async (input, format) => {
 
 // SVGO’s defaults without what can break SVG files that CSS, JavaScript, or other files
 // work with: renaming or removing IDs, shapes turning into paths, inlining styles (which
-// then override outside CSS), and removing hidden elements, unused style rules, or roles
+// then override outside CSS), and removing hidden elements, empty groups and text (which
+// scripts may fill), unused style rules, or roles
 const configSvg = {
   multipass: true,
   plugins: [{
@@ -158,6 +159,8 @@ const configSvg = {
         convertShapeToPath: false,
         inlineStyles: false,
         minifyStyles: { usage: false },
+        removeEmptyContainers: false,
+        removeEmptyText: false,
         removeHiddenElems: false,
         removeUnknownsAndDefaults: { keepRoleAttr: true }
       }
@@ -203,7 +206,8 @@ const encodeSvg = async (input) => {
 // that its ASCII characters come with
 const isUtf8 = (data) => {
   if (data[0] === 0xfe || data[0] === 0xff || data.subarray(0, 4).includes(0)) return false
-  const encoding = /^(?:\u00EF\u00BB\u00BF)?<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/.exec(data.toString('latin1', 0, 200))?.[1]
+  // The whole XML declaration, as whitespace may push its encoding back arbitrarily far
+  const encoding = /^(?:\u00EF\u00BB\u00BF)?<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/.exec(data.toString('latin1', 0, data.indexOf('?>') + 1))?.[1]
   return !encoding || /^utf-?8$/i.test(encoding)
 }
 

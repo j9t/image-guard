@@ -696,6 +696,39 @@ describe('Image Guard', () => {
     assert.ok(afterProcessed.size < before.size, 'Other file should be compressed')
   })
 
+  test('Applies `--ignore` to files given through a symlinked directory by the name given', { skip: process.platform === 'win32' }, () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-alias-ignore-'))
+    const dirProject = path.join(tempDir, 'project')
+    const dirReal = path.join(tempDir, 'real')
+    fs.mkdirSync(dirProject)
+    fs.mkdirSync(dirReal)
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(dirReal, 'test.png'))
+    fs.symlinkSync(dirReal, path.join(dirProject, 'alias'))
+    const before = fs.statSync(path.join(dirReal, 'test.png'))
+
+    execFileSync(process.execPath, [imageGuardScript, '--ignore=alias', 'alias/test.png'], { cwd: dirProject, stdio: 'pipe' })
+    const after = fs.statSync(path.join(dirReal, 'test.png'))
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.strictEqual(after.size, before.size, 'Ignored file should be untouched')
+    assert.strictEqual(after.mtime.getTime(), before.mtime.getTime())
+  })
+
+  test('Processes an image named through a symlinked directory and its real path once', { skip: process.platform === 'win32' }, () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-alias-once-'))
+    fs.mkdirSync(path.join(tempDir, 'real'))
+    fs.copyFileSync(path.join(testFolder, 'test.png'), path.join(tempDir, 'real', 'test.png'))
+    fs.symlinkSync(path.join(tempDir, 'real'), path.join(tempDir, 'alias'))
+
+    const stdout = execFileSync(process.execPath, [imageGuardScript, 'alias/test.png', 'real/test.png', 'alias'], { cwd: tempDir, encoding: 'utf8' })
+
+    fs.rmSync(tempDir, { recursive: true, force: true })
+
+    assert.strictEqual(stdout.match(/Compressed .*test\.png/g)?.length, 1, 'Image should be processed once')
+    assert.match(stdout, /Compressed alias\/test\.png/, 'Image should keep the name it was first given')
+  })
+
   test('Compresses gitignored files given as arguments, as Git leaves tracked files to the user', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'image-guard-path-file-gitignore-'))
     fs.writeFileSync(path.join(tempDir, '.gitignore'), '*.png\n')

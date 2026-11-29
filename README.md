@@ -170,7 +170,7 @@ Animated PNGs (APNG) are skipped, as sharp would keep only their first frame.
 
 ### SVG Compression
 
-With `--svg`, Image Guard compresses SVG files using [SVGO](https://github.com/svg/svgo). It applies SVGO’s defaults—removing comments, editor data, and metadata, shortening numbers, paths, and colors, and more—except for what can break SVG files that CSS, JavaScript, or other files work with: IDs stay as they are (so that `use` references from other files keep working), shapes don’t turn into paths, styles aren’t inlined, and hidden elements, style rules the file doesn’t use itself, and `role` attributes are kept. `viewBox` and `title` are kept, too.
+With `--svg`, Image Guard compresses SVG files using [SVGO](https://github.com/svg/svgo). It applies SVGO’s defaults—removing comments, editor data, and metadata, shortening numbers, paths, and colors, and more—except for what can break SVG files that CSS, JavaScript, or other files work with: IDs stay as they are (so that `use` references from other files keep working), shapes don’t turn into paths, styles aren’t inlined, and hidden elements, empty groups and text elements (which scripts may fill), style rules the file doesn’t use itself, and `role` attributes are kept. `viewBox` and `title` are kept, too.
 
 To keep compression near-lossless, Image Guard renders each SVG file before and after compression, and keeps the original where the two differ visibly (as when shortened numbers shift shapes in very small coordinate systems). SVG files that can’t be rendered (like SVG fonts), and files in encodings other than UTF-8, are skipped.
 

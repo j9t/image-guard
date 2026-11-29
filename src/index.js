@@ -272,15 +272,24 @@ Options:
   // Files named on the command line or staged in Git, with ignore patterns relative to the
   // current directory; .gitignore doesn’t apply, as it doesn’t to tracked files in Git
   const isIgnored = picomatch(ignorePatterns, { dot: true, nocase: true })
-  const filterNamedFiles = (files) => files.filter(file => {
-    if (!allTypes.includes(getExt(file))) return false
-    // Staged files may have been deleted since
-    if (!fsSync.statSync(file, { throwIfNoEntry: false })?.isFile()) return false
-    if (!ignorePatterns.length) return true
-    // Real paths, as the current directory may be reached through a symlink (as /tmp on macOS)
-    const fileReal = path.join(fsSync.realpathSync(path.dirname(file)), path.basename(file))
-    return !isIgnored(path.relative(fsSync.realpathSync('.'), fileReal).split(path.sep).join('/'))
-  })
+  // By the names given, as patterns may name symlinked directories, except for the current
+  // directory, which paths may reach through a symlink (as /tmp on macOS)
+  const toRelative = (file, dirCurrent) => {
+    const fileResolved = path.resolve(file)
+    for (let dir = path.dirname(fileResolved); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      if (dir === dirCurrent || fsSync.realpathSync(dir) === dirCurrent) return path.relative(dir, fileResolved)
+    }
+    return path.relative(dirCurrent, fileResolved)
+  }
+  const filterNamedFiles = (files) => {
+    const dirCurrent = fsSync.realpathSync('.')
+    return files.filter(file => {
+      if (!allTypes.includes(getExt(file))) return false
+      // Staged files may have been deleted since
+      if (!fsSync.statSync(file, { throwIfNoEntry: false })?.isFile()) return false
+      return !ignorePatterns.length || !isIgnored(toRelative(file, dirCurrent).split(path.sep).join('/'))
+    })
+  }
 
   let hadFailures
   let totalFiles = 0
@@ -329,8 +338,8 @@ Options:
     }
   } else {
     const files = [...filterNamedFiles(filesNamed), ...(await Promise.all(dirs.map(findFiles))).flat()]
-    // Processes each image once, however often it was named
-    const filesUnique = [...new Map(files.map(file => [path.resolve(file), file])).values()]
+    // Processes each image once, however often and through whichever symlinked directories it was named
+    const filesUnique = [...new Map(files.map(file => [path.join(fsSync.realpathSync(path.dirname(file)), path.basename(file)), file])).values()]
     hadFailures = await processFiles(filesUnique)
   }
 

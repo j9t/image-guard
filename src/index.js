@@ -41,7 +41,7 @@ export async function runImageGuard() {
     staged: { type: 'boolean', default: false },
     'no-cache': { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h', default: false },
-    version: { type: 'boolean', short: 'V', default: false }
+    version: { type: 'boolean', short: 'v', default: false }
   }
 
   let argv, positionals
@@ -71,7 +71,7 @@ Options:
       --staged          Process only images staged in Git (not combinable with paths)
       --no-cache        Process images even if recorded as already processed
   -h, --help            Show this help
-  -V, --version         Show the version number`)
+  -v, --version         Show the version number`)
     return
   }
 

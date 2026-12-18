@@ -789,14 +789,14 @@ describe('Image Guard', () => {
 
   test('Lists every short form in the help output', () => {
     const output = execFileSync(process.execPath, [imageGuardScript, '--help'], { cwd: os.tmpdir(), encoding: 'utf8' })
-    for (const [short, long] of [['-i', '--ignore'], ['-q', '--quiet'], ['-d', '--dry'], ['-h', '--help'], ['-V', '--version']]) {
+    for (const [short, long] of [['-i', '--ignore'], ['-q', '--quiet'], ['-d', '--dry'], ['-h', '--help'], ['-v', '--version']]) {
       assert.match(output, new RegExp(`${short}, ${long}\\b`), `Help should pair ${short} with ${long}`)
     }
   })
 
-  test('Shows the version with `--version` and `-V`', () => {
+  test('Shows the version with `--version` and `-v`', () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8'))
-    for (const flag of ['--version', '-V']) {
+    for (const flag of ['--version', '-v']) {
       const output = execFileSync(process.execPath, [imageGuardScript, flag], { cwd: os.tmpdir(), encoding: 'utf8' })
       assert.strictEqual(output.trim(), version)
     }

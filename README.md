@@ -141,7 +141,7 @@ Image Guard takes optional paths to the files and directories to process—`npx 
 
 * `--help`/`-h` lists the arguments and options.
 
-* `--version`/`-V` prints the version number.
+* `--version`/`-v` prints the version number.
 
 ## What Does the Output Look Like?
 
